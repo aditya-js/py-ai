@@ -1,5 +1,5 @@
 // frontend/src/App.jsx
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
   Container,
   Box,
@@ -17,13 +17,56 @@ import VoiceRecorder from "./components/VoiceRecorder";
 import TranscriptDisplay from "./components/TranscriptionDisplay";
 //import AudioPlayer from "./components/AudioPlayer"
 import SignCamera from "./components/SignCamera";
+import SignResult from "./components/SignResult";
+import LetterBuffer from "./components/LetterBuffer";
+import { useSignBuffer } from "./hooks/useSignBuffer";
+import ASLAvatar from "./components/AslAvatar";
+import axios from "axios";
+import AudioPlayer from "./components/AudioPlayer";
 
 export default function App() {
   const [transcript, setTranscript] = useState("");
   const [landmarks, setLandmarks] = useState([]);
   const [activeTab, setActiveTab] = useState(0);
+  const [signData, setSignData] = useState(null);
+  const [sentences, setSentences] = useState([]); // conversation history
+  const [ttsText, setTtsText] = useState("");
+  const [aslLetters, setAslLetters] = useState([]);
   // Tab 0 = Voice → ASL
   // Tab 1 = ASL → Voice  (camera mode)
+
+  const handleSentence = useCallback((sentence, letters) => {
+    setSentences((prev) => [...prev, { sentence, letters }]);
+    setTtsText(sentence); // triggers AudioPlayer to auto-speak
+  }, []);
+
+  const { buffer, isAssembling, addLetter, manualFlush, clearBuffer } =
+    useSignBuffer({
+      onSentence: handleSentence,
+    });
+
+  const handleSign = useCallback(
+    (signResult) => {
+      setSignData(signResult);
+      addLetter(signResult.letter, signResult.confidence_pct);
+    },
+    [addLetter]
+  );
+
+  const handleTranscript = useCallback(async (text) => {
+    setTranscript(text);
+
+    if (!text.trim()) return;
+
+    try {
+      const res = await axios.post(`${API_URL}/asl-sequence`, {
+        sentence: text,
+      });
+      setAslLetters(res.data.letters); // avatar auto-plays on new letters
+    } catch (err) {
+      console.error("ASL mapping failed:", err);
+    }
+  }, []);
 
   return (
     <Box sx={{ minHeight: "100vh", bgcolor: "background.default", py: 6 }}>
@@ -85,37 +128,31 @@ export default function App() {
           {/* Tab 0 — Voice pipeline */}
           {activeTab === 0 && (
             <Stack spacing={3}>
-              <VoiceRecorder onTranscript={setTranscript} />
+              <VoiceRecorder onTranscript={handleTranscript} />
               <TranscriptDisplay transcript={transcript} />
-              {/* <AudioPlayer transcript={transcript} /> */}
+              <ASLAvatar letters={aslLetters} />
+              <AudioPlayer transcript={transcript} />
             </Stack>
           )}
 
           {/* Tab 1 — Camera pipeline */}
           {activeTab === 1 && (
             <Stack spacing={3}>
-              <SignCamera onLandmarks={setLandmarks} />
-
-              {/* Show raw landmark count — placeholder until Step 5 */}
-              {landmarks.length > 0 && (
-                <Box
-                  sx={{
-                    p: 2,
-                    bgcolor: "rgba(0,191,166,0.08)",
-                    borderRadius: 2,
-                    border: "1px solid rgba(0,191,166,0.2)",
-                  }}
-                >
-                  <Typography
-                    variant="caption"
-                    color="secondary.main"
-                    fontWeight={600}
-                  >
-                    ✋ {landmarks.length} landmarks detected — sign
-                    classification coming in Step 5
-                  </Typography>
-                </Box>
-              )}
+              <SignCamera
+                onLandmarks={setLandmarks}
+                onSign={handleSign} // ← new prop
+              />
+              <SignResult signData={signData} />
+              <Divider sx={{ borderColor: "rgba(255,255,255,0.06)" }} />
+              <LetterBuffer
+                buffer={buffer}
+                isAssembling={isAssembling}
+                sentences={sentences}
+                onFlush={manualFlush}
+                onClear={clearBuffer}
+              />
+              {/* Speaks assembled sentence
+              <AudioPlayer transcript={ttsText} /> */}
             </Stack>
           )}
         </Paper>

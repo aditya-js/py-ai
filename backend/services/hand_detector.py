@@ -85,18 +85,13 @@ def detect_hand(base64_string):
     results = landmarker.detect(mp_image)
 
     if not results.hand_landmarks or len(results.hand_landmarks) < 1:
-        return HandResult(
-            detected=False, landmarks=[], handedness="", confidence=0.0
-        )
+        return HandResult(detected=False, landmarks=[], handedness="", confidence=0.0)
 
     raw_landmarks = results.hand_landmarks[0]
     handed_info = results.handedness[0][0]
     landmarks = []
     for lm in raw_landmarks:
         landmarks.append({"x": lm.x, "y": lm.y, "z": lm.z})
-
-    print(f"Detection results 1: {results}")
-    print(f"Detection results 1: {handed_info} {handed_info.display_name}")
 
     return HandResult(
         detected=True,

@@ -44,7 +44,7 @@ const CONNECTIONS = [
   [13, 17], // palm
 ];
 
-export default function SignCamera({ onLandmarks }) {
+export default function SignCamera({ onLandmarks, onSign }) {
   const [isActive, setIsActive] = useState(false);
   const [handDetected, setHandDetected] = useState(false);
   const [handedness, setHandedness] = useState("");
@@ -136,26 +136,55 @@ export default function SignCamera({ onLandmarks }) {
       fpsCounter++;
 
       try {
-        const response = await axios.post(`${API_URL}/hand-detect`, {
+        // Step 1: Detect landmarks
+        const detectRes = await axios.post(`${API_URL}/detect-hand`, {
           image: base64Image,
         });
 
-        const { detected, landmarks, handedness, confidence } = response.data;
-
+        const { detected, landmarks, handedness, confidence } = detectRes.data;
         setHandDetected(detected);
 
         if (detected) {
           setHandedness(handedness);
           setConfidence(Math.round(confidence * 100));
           drawLandmarks(ctx, landmarks, canvas.width, canvas.height);
-          onLandmarks?.(landmarks); // lift landmarks up to parent
+
+          // Step 2: Classify the sign
+          const classifyRes = await axios.post(`${API_URL}/classify-sign`, {
+            landmarks,
+          });
+
+          if (classifyRes.data.success) {
+            const { letter, confidence_pct, top3 } = classifyRes.data;
+
+            // Draw predicted letter on canvas
+            ctx.save();
+            ctx.scale(-1, 1);
+            ctx.translate(-canvas.width, 0);
+            ctx.fillStyle = "rgba(108, 99, 255, 0.95)";
+            ctx.font = "bold 56px DM Sans";
+            ctx.fillText(letter, canvas.width - 80, canvas.height - 20);
+
+            // Draw confidence
+            ctx.fillStyle = "rgba(255,255,255,0.7)";
+            ctx.font = "16px DM Sans";
+            ctx.fillText(
+              `${confidence_pct}%`,
+              canvas.width - 50,
+              canvas.height - 20
+            );
+
+            ctx.restore();
+
+            // Lift data up to parent
+            onLandmarks?.(landmarks);
+            onSign?.({ letter, confidence_pct, top3 });
+          }
         } else {
-          // No hand — just show clean video frame
           ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         }
       } catch (err) {
-        // Silently fail — don't break the loop on one bad frame
-        console.warn("Frame detection error:", err.message);
+        console.warn("Frame error:", err.message);
       }
     }, FRAME_INTERVAL_MS);
 
